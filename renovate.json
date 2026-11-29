@@ -9,6 +9,7 @@
     "github-actions"
   ],
   "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
   "prConcurrentLimit": 2,
   "prHourlyLimit": 2,
   "schedule": [
