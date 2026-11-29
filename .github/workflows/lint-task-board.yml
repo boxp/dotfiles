@@ -43,3 +43,5 @@ jobs:
         run: bash .claude/skills/obsidian-task-board/tests/root-guard.sh
       - name: Run concurrent board update tests
         run: bash .claude/skills/obsidian-task-board/tests/concurrent-board-updates.sh
+      - name: Run own-ticket handoff tests
+        run: bash .claude/skills/obsidian-task-board/tests/own-ticket-handoff.sh

@@ -34,6 +34,21 @@
     (println message))
   (System/exit 1))
 
+(defn refuse-own-handoff!
+  "BOXP-826: a Task Board worker does not change the assignee of the ticket it
+  is running (CODEX_TASK_BOARD_RUN_ID and CODEX_TASK_BOARD_TICKET are set by the
+  runner). The handoff goes through TASK_BOARD_HANDOFF and an Owner approval."
+  [id current requested]
+  (when (and requested (not= requested current)
+             (seq (System/getenv "CODEX_TASK_BOARD_RUN_ID"))
+             (= id (System/getenv "CODEX_TASK_BOARD_TICKET")))
+    (binding [*out* *err*]
+      (println (str "refused: " id " is the ticket of this Task Board run; its assignee is not changed from inside the run. "
+                    "To hand the remaining work to " requested ", end with TASK_BOARD_HANDOFF: " requested
+                    " and TASK_BOARD_RESULT: continue; the runner accepts it only when the Owner registered "
+                    "a Conditions 【承認】 with 引き継ぎ先: " requested ". Otherwise return blocked for an Owner decision.")))
+    (System/exit 4)))
+
 (defn now-date []
   (subs (.toString (java.time.LocalDate/now)) 0 10))
 
@@ -468,6 +483,7 @@
         (with-ticket-lock path
           (fn []
             (let [ticket (ticket-data vault id)
+                  _ (refuse-own-handoff! id (:assignee ticket) (:assignee opts))
                   board (read-text bpath)
                   old-card (card-for board id)
                   ;; Checked under the locks, so a caller acting on what it read
