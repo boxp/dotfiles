@@ -556,6 +556,7 @@
         (with-ticket-lock path
           (fn []
             (let [ticket (ticket-data vault id)
+                  _ (refuse-own-handoff! id (:assignee ticket) "codex")
                   board (read-text bpath)
                   old-card (card-for board id)
                   status (lanes lane)

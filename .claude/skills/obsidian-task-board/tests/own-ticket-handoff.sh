@@ -67,6 +67,16 @@ grep -q 'TASK_BOARD_HANDOFF: claude-opus' "$TMP/err" || fail "refusal does not n
 cmp -s "$TMP/before-ticket" "$TMP/Tickets/BOXP-7.md" || fail "ticket written despite the refusal"
 cmp -s "$TMP/before-board" "$TMP/Boards/Task Board.md" || fail "board written despite the refusal"
 
+# request-codex on the run's own ticket changes the assignee to codex: refused the same way.
+set +e
+run_env bb "$BIN" request-codex BOXP-7 --vault "$TMP" --lane Ready --note handoff 2>"$TMP/err"
+code=$?
+set -e
+[[ "$code" == 4 ]] || fail "request-codex: expected exit 4, got $code"
+grep -q 'TASK_BOARD_HANDOFF: codex' "$TMP/err" || fail "request-codex refusal does not name TASK_BOARD_HANDOFF"
+cmp -s "$TMP/before-ticket" "$TMP/Tickets/BOXP-7.md" || fail "request-codex wrote the ticket despite the refusal"
+cmp -s "$TMP/before-board" "$TMP/Boards/Task Board.md" || fail "request-codex wrote the board despite the refusal"
+
 # Same assignee, a note only, or a lane only: unchanged behaviour.
 run_env bb "$BIN" update BOXP-7 --vault "$TMP" --assignee claude-fable --note same >/dev/null
 run_env bb "$BIN" append-note BOXP-7 --vault "$TMP" --note progress >/dev/null
