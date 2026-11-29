@@ -1,0 +1,39 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":timezone(Asia/Tokyo)",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "enabledManagers": [
+    "github-actions"
+  ],
+  "minimumReleaseAge": "3 days",
+  "prConcurrentLimit": 2,
+  "prHourlyLimit": 2,
+  "schedule": [
+    "before 9am on monday"
+  ],
+  "automerge": true,
+  "automergeType": "pr",
+  "platformAutomerge": false,
+  "major": {
+    "automerge": false
+  },
+  "packageRules": [
+    {
+      "description": "major 以外の Actions 更新は週 1 本にまとめる",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "github-actions (non-major)"
+    }
+  ]
+}
