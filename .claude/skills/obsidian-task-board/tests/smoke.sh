@@ -143,6 +143,24 @@ assert_contains "$TMP/Tickets/BOXP-9.md" "closed: $create_done_date"
 assert_contains "$TMP/Tickets/BOXP-9.md" "status: ready"
 grep -Fxq "closed:" "$TMP/Tickets/BOXP-9.md"
 
+# BOXP-851: --agent-plugins writes the trial flag at creation; no flag writes no line.
+if grep -q '^agent-plugins:' "$TMP/Tickets/BOXP-9.md"; then
+  echo "create without --agent-plugins must not write agent-plugins" >&2; exit 1
+fi
+"$BIN" create --vault "$TMP" --title "Plugin trial" --summary "Trial." --lane Backlog --assignee claude-opus --agent-plugins "pstack  foo_bar,x-1" --json >/tmp/task-board-create-plugins.json
+assert_contains /tmp/task-board-create-plugins.json '"id":"BOXP-10"'
+grep -Fxq "agent-plugins: pstack, foo_bar, x-1" "$TMP/Tickets/BOXP-10.md"
+grep -A1 -Fx "closed:" "$TMP/Tickets/BOXP-10.md" | grep -Fxq "agent-plugins: pstack, foo_bar, x-1"
+for bad in "/tmp/x" "pstack
+status: done" "" "  " '"pstack"'; do
+  if "$BIN" create --vault "$TMP" --title "Bad plugin" --lane Backlog --agent-plugins "$bad" >/dev/null 2>&1; then
+    echo "create must refuse --agent-plugins value: $bad" >&2; exit 1
+  fi
+done
+if grep -q "Bad plugin" "$TMP/Boards/Task Board.md" || [ -e "$TMP/Tickets/BOXP-11.md" ]; then
+  echo "refused --agent-plugins must not create a ticket" >&2; exit 1
+fi
+
 "$BIN" update BOXP-4 --vault "$TMP" --summary "Multi repo updated." --json >/tmp/task-board-multi-repo-update.json
 assert_contains "$TMP/Boards/Task Board.md" "BOXP-4: Multi repo]] #ticket status::backlog priority::medium assignee::boxp repo::boxp/a repo::boxp/b"
 
