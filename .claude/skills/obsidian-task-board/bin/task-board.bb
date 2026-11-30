@@ -101,6 +101,7 @@
           "--expected-lane" (recur (nnext xs) (assoc opts :expected-lane (first more)))
           "--expected-ticket-sha256" (recur (nnext xs) (assoc opts :expected-ticket-sha256 (first more)))
           "--repo" (recur (nnext xs) (assoc opts :repo (first more)))
+          "--agent-plugins" (recur (nnext xs) (assoc opts :agent-plugins (first more)))
           "--dry-run" (recur more (assoc opts :dry-run true))
           "--confirm" (recur more (assoc opts :confirm true))
           "--json" (recur more (assoc opts :json true))
@@ -383,7 +384,16 @@
         ids (concat file-ids board-ids)]
     (str "BOXP-" (inc (apply max 0 ids)))))
 
-(defn create-ticket-content [{:keys [id title summary acceptance context plan notes priority assignee repo lane closed-date]}]
+(defn normalize-agent-plugins
+  "BOXP-851: names separated by commas or spaces, written as one frontmatter line.
+  Anything but a plain name is refused so the frontmatter cannot be broken."
+  [value]
+  (let [names (remove str/blank? (str/split (or value "") #"[,\s]+"))]
+    (when (or (empty? names) (not-every? #(re-matches #"[A-Za-z0-9_-]+" %) names))
+      (die (str "--agent-plugins expects names of letters, digits, - or _: " (pr-str value))))
+    (str/join ", " names)))
+
+(defn create-ticket-content [{:keys [id title summary acceptance context plan notes priority assignee repo lane closed-date agent-plugins]}]
   (let [status (lanes lane)]
     (str "---\n"
          "id: " id "\n"
@@ -400,6 +410,7 @@
          "created: " (now-date) "\n"
          "due:\n"
          "closed:" (when (seq closed-date) (str " " closed-date)) "\n"
+         (when agent-plugins (str "agent-plugins: " agent-plugins "\n"))
          "tags:\n"
          "  - ticket\n"
          "---\n\n"
@@ -435,6 +446,7 @@
 (defn cmd-create [opts]
   (let [vault (vault-path opts)
         title (or (:title opts) (die "create requires --title"))
+        opts (cond-> opts (contains? opts :agent-plugins) (update :agent-plugins normalize-agent-plugins))
         lane (require-lane (or (:lane opts) "Backlog"))
         bpath (board-path vault)
         result-atom (atom nil)]

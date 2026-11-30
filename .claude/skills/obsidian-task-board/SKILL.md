@@ -64,6 +64,8 @@ Create a ticket:
   --dry-run
 ```
 
+For a pstack trial ticket (BOXP-851, claude-opus only, at most 3 tickets until the Owner decides to widen it), add `--agent-plugins pstack` so the flag is in the frontmatter before the runner starts it. Do not add it to a ticket that already has runs.
+
 Update only explicit fields:
 
 ```bash
