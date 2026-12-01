@@ -55,6 +55,15 @@
     (is (= {:lane "Waiting" :status "waiting" :assignee "claude-opus"}
            (select-keys (first (filter #(= "BOXP-1" (:id %)) cards)) [:lane :status :assignee])))))
 
+(deftest list-can-filter-the-waiting-lane
+  ;; review P2 (dotfiles#101): reading Waiting is allowed even though writing into it is not.
+  (let [vault (new-vault)
+        r (run vault "list" "--lane" "Waiting" "--json")]
+    (is (zero? (:exit r)) (:err r))
+    (is (= ["BOXP-1"] (map :id (:tickets (json/parse-string (:out r) true))))))
+  (let [r (run (new-vault) "list" "--lane" "Nope" "--json")]
+    (is (not (zero? (:exit r))))))
+
 (deftest a-waiting-card-cannot-be-made-by-hand
   (let [vault (new-vault)
         before [(board vault) (ticket vault "BOXP-2")]]
