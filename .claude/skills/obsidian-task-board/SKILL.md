@@ -115,6 +115,7 @@ Lane contract (BOXP-395): there is no Review lane. PR code review and the runner
 - Ready: approved and runnable, with an assignee and a next action.
 - In Progress: actual work, including code review, fixes, merge, and approved deployment and verification. A run ending does not end the work.
 - Blocked: cannot continue alone (new Owner decision, owner-only acceptance, missing permission, external dependency, unrecoverable failure or retry limit). Notes must give the reason, required input, who resolves it, and the next action. `PR created`, `reported`, or fixable review findings are not blockers.
+- Waiting (BOXP-883, appears only after the runner enables it): waiting for a machine-checkable condition (a time or another ticket) with exactly one wait record; the runner moves it back to Ready once. This helper never moves a card into Waiting (`--lane Waiting` is refused; use the runner's `wait-reserve`). Editing a Waiting ticket without `--lane` keeps the lane, `rev::` and `wait::`; `--lane` moves it out.
 - Done: the original goal is demonstrated. A merge alone is not deployment or acceptance. Work closed as obsolete or moved to a successor says so with the reason and successor.
 
 The Task Board runner specification is the operational source for lane behavior:
