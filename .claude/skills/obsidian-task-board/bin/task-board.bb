@@ -40,19 +40,27 @@
     (println message))
   (System/exit 1))
 
+(defn own-run? [id]
+  (boolean (and (seq (System/getenv "CODEX_TASK_BOARD_RUN_ID"))
+                (= id (System/getenv "CODEX_TASK_BOARD_TICKET")))))
+
 (defn refuse-own-handoff!
-  "BOXP-826: a Task Board worker does not change the assignee of the ticket it
-  is running (CODEX_TASK_BOARD_RUN_ID and CODEX_TASK_BOARD_TICKET are set by the
-  runner). The handoff goes through TASK_BOARD_HANDOFF and an Owner approval."
-  [id current requested]
-  (when (and requested (not= requested current)
-             (seq (System/getenv "CODEX_TASK_BOARD_RUN_ID"))
-             (= id (System/getenv "CODEX_TASK_BOARD_TICKET")))
+  "BOXP-826 / BOXP-918: inside a Task Board run (CODEX_TASK_BOARD_RUN_ID and
+  CODEX_TASK_BOARD_TICKET are set by the runner) the helper never writes a new
+  revision of the run's own ticket. A new revision is how the runner tells the
+  Owner's assignment, so any operation that would write one (an assignee
+  change, a lane or status change, request-codex) is refused, whatever the
+  ticket or card says: a hand edit of the ticket's assignee followed by a lane
+  update can no longer be copied onto the card as the Owner's (fail-closed;
+  codex review of arch#16000). The handoff goes through TASK_BOARD_HANDOFF and
+  its reason, which the runner checks; the runner moves the card itself."
+  [id requested new-rev?]
+  (when (and new-rev? (own-run? id))
     (binding [*out* *err*]
-      (println (str "refused: " id " is the ticket of this Task Board run; its assignee is not changed from inside the run. "
-                    "To hand the remaining work to " requested ", end with TASK_BOARD_HANDOFF: " requested
-                    " and TASK_BOARD_RESULT: continue; the runner accepts it only when the Owner registered "
-                    "a Conditions 【承認】 with 引き継ぎ先: " requested ". Otherwise return blocked for an Owner decision.")))
+      (println (str "refused: " id " is the ticket of this Task Board run; the run does not change its assignee or lane. "
+                    "To hand the remaining work to another worker, end with TASK_BOARD_HANDOFF: " (or requested "<name>")
+                    ", TASK_BOARD_HANDOFF_REASON: <reason> and TASK_BOARD_RESULT: continue; the runner checks it "
+                    "(gates, the ticket's Conditions, the handoff chain limit) and moves the card itself.")))
     (System/exit 4)))
 
 (defn now-date []
@@ -340,7 +348,7 @@
     (sequential? repo) (vec (remove str/blank? repo))
     :else (vec (remove str/blank? (map str/trim (str/split (str repo) #","))))))
 
-(defn card-line [{:keys [id title lane priority assignee repo done done-date rev wait]}]
+(defn card-line [{:keys [id title lane priority assignee repo done done-date rev wait keep-rev]}]
   (let [status (or (card-lanes lane) (lanes (require-lane lane)))
         checkbox (if (or done (= lane "Done")) "x" " ")
         done-date (or done-date (when (= lane "Done") (now-date)))
@@ -350,7 +358,7 @@
                (seq (repo-values repo)) (into (map #(str "repo::" %) (repo-values repo)))
                ;; BOXP-883: rev:: is the identity of the wait (spec R6), so an in-place
                ;; edit of a Waiting card keeps it together with the wait:: summary.
-               (and (= lane "Waiting") (seq rev)) (conj (str "rev::" rev))
+               (and (or keep-rev (= lane "Waiting")) (seq rev)) (conj (str "rev::" rev))
                (and (= lane "Waiting") (seq wait)) (conj (str "wait::" wait)))]
     (str "- [" checkbox "] [[Tickets/" id "|" id ": " (encode-card-title title) "]] #ticket " (str/join " " meta)
          (when (and (= lane "Done") (seq done-date)) (str " done::" done-date)))))
@@ -513,7 +521,6 @@
         (with-ticket-lock path
           (fn []
             (let [ticket (ticket-data vault id)
-                  _ (refuse-own-handoff! id (:assignee ticket) (:assignee opts))
                   board (read-text bpath)
                   old-card (card-for board id)
                   ;; Checked under the locks, so a caller acting on what it read
@@ -527,6 +534,14 @@
                   lane (or (some-> (:lane opts) require-lane) (:lane old-card) (status->lane (:status ticket)) "Backlog")
                   ;; BOXP-883: an edit without --lane keeps a Waiting card in Waiting.
                   status (or (card-lanes lane) (lanes (require-lane lane)))
+                  _ (refuse-own-handoff! id (:assignee opts)
+                                         (or (not= lane (:lane old-card))
+                                             (not= status (:status ticket))
+                                             (and (:assignee opts) (not= (:assignee opts) (:assignee ticket)))))
+                  ;; BOXP-918: in the run's own ticket no update copies the
+                  ;; ticket's assignee onto the card or drops the card's rev (a
+                  ;; hand-edited assignee would look like the Owner's).
+                  own? (own-run? id)
                   title (or (:title opts) (:title ticket))
                   done-date (or (present (:done-date old-card))
                                 (present (fm-get (:frontmatter-lines ticket) "closed"))
@@ -547,10 +562,11 @@
                         :title title
                         :lane lane
                         :priority (or (:priority opts) (:priority ticket) (:priority old-card))
-                        :assignee (or (:assignee opts) (:assignee ticket) (:assignee old-card))
+                        :assignee (if own? (:assignee old-card) (or (:assignee opts) (:assignee ticket) (:assignee old-card)))
                         :repo (or (:repo opts) (:repo old-card) (:repo ticket))
                         :done-date done-date
                         :rev (:rev old-card)
+                        :keep-rev own?
                         :wait (:wait old-card)}
                   new-board (insert-card board id card)
                   result {:action "update" :id id :lane lane :status status :dry-run (boolean (:dry-run opts))}]
@@ -589,7 +605,7 @@
         (with-ticket-lock path
           (fn []
             (let [ticket (ticket-data vault id)
-                  _ (refuse-own-handoff! id (:assignee ticket) "codex")
+                  _ (refuse-own-handoff! id "codex" true)
                   board (read-text bpath)
                   old-card (card-for board id)
                   status (lanes lane)
