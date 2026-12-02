@@ -16,7 +16,13 @@
 
 ;; BOXP-395: Review is retired and cannot be a destination. A leftover card stays
 ;; readable so it can be moved out rather than vanish from the board.
-(def readable-lanes (assoc lanes "Review" "review"))
+(def readable-lanes (assoc lanes "Review" "review" "Waiting" "waiting"))
+
+;; BOXP-883: a Waiting card must carry exactly one wait record, which only the
+;; runner's wait-reserve writes. The helper never puts a card into Waiting, but a
+;; card already there can be edited in place (same lane, rev and wait:: summary)
+;; or moved out like any other card.
+(def card-lanes (assoc lanes "Waiting" "waiting"))
 
 (def status->lane (into {} (map (fn [[lane status]] [status lane]) lanes)))
 
@@ -116,6 +122,7 @@
           "--expected-lane" (recur (nnext xs) (assoc opts :expected-lane (first more)))
           "--expected-ticket-sha256" (recur (nnext xs) (assoc opts :expected-ticket-sha256 (first more)))
           "--repo" (recur (nnext xs) (assoc opts :repo (first more)))
+          "--agent-plugins" (recur (nnext xs) (assoc opts :agent-plugins (first more)))
           "--dry-run" (recur more (assoc opts :dry-run true))
           "--confirm" (recur more (assoc opts :confirm true))
           "--json" (recur more (assoc opts :json true))
@@ -136,6 +143,10 @@
   (fs/file (tickets-dir vault) (str id ".md")))
 
 (defn require-lane [lane]
+  (when (= "Waiting" lane)
+    (die (str "A card cannot be put into Waiting by hand: Waiting needs a wait record. Use "
+              "`bb /opt/codex-workspace/task-board/task_board_runner.bb wait-reserve BOXP-N "
+              "(--until ISO|--for BOXP-M) --assignee AGENT --by NAME` instead.")))
   (when-not (contains? lanes lane)
     (die (str "Unsupported lane: " lane ". Expected one of " (str/join ", " (keys lanes)))))
   lane)
@@ -297,6 +308,8 @@
      :priority (second (re-find #"priority::([^\s]+)" rest))
      :assignee (second (re-find #"assignee::([^\s]+)" rest))
      :done-date (second (re-find #"done::([^\s]+)" rest))
+     :rev (second (re-find #"(?:^|\s)rev::([^\s]+)" rest))
+     :wait (second (re-find #"(?:^|\s)wait::([^\s]+)" rest))
      :repo (vec (map second (re-seq #"repo::([^\s]+)" rest)))
      :raw line}))
 
@@ -327,20 +340,24 @@
     (sequential? repo) (vec (remove str/blank? repo))
     :else (vec (remove str/blank? (map str/trim (str/split (str repo) #","))))))
 
-(defn card-line [{:keys [id title lane priority assignee repo done done-date]}]
-  (let [status (lanes (require-lane lane))
+(defn card-line [{:keys [id title lane priority assignee repo done done-date rev wait]}]
+  (let [status (or (card-lanes lane) (lanes (require-lane lane)))
         checkbox (if (or done (= lane "Done")) "x" " ")
         done-date (or done-date (when (= lane "Done") (now-date)))
         meta (cond-> [(str "status::" status)
                       (str "priority::" (or priority "medium"))]
                (seq assignee) (conj (str "assignee::" assignee))
-               (seq (repo-values repo)) (into (map #(str "repo::" %) (repo-values repo))))]
+               (seq (repo-values repo)) (into (map #(str "repo::" %) (repo-values repo)))
+               ;; BOXP-883: rev:: is the identity of the wait (spec R6), so an in-place
+               ;; edit of a Waiting card keeps it together with the wait:: summary.
+               (and (= lane "Waiting") (seq rev)) (conj (str "rev::" rev))
+               (and (= lane "Waiting") (seq wait)) (conj (str "wait::" wait)))]
     (str "- [" checkbox "] [[Tickets/" id "|" id ": " (encode-card-title title) "]] #ticket " (str/join " " meta)
          (when (and (= lane "Done") (seq done-date)) (str " done::" done-date)))))
 
 (defn insert-card [board id card]
   (let [lane (:lane card)
-        _ (require-lane lane)
+        _ (when-not (contains? card-lanes lane) (require-lane lane))
         lines (remove-card (vec (str/split-lines board)) id)
         heading (str "## " lane)
         idx (first (keep-indexed #(when (= %2 heading) %1) lines))]
@@ -398,7 +415,16 @@
         ids (concat file-ids board-ids)]
     (str "BOXP-" (inc (apply max 0 ids)))))
 
-(defn create-ticket-content [{:keys [id title summary acceptance context plan notes priority assignee repo lane closed-date]}]
+(defn normalize-agent-plugins
+  "BOXP-851: names separated by commas or spaces, written as one frontmatter line.
+  Anything but a plain name is refused so the frontmatter cannot be broken."
+  [value]
+  (let [names (remove str/blank? (str/split (or value "") #"[,\s]+"))]
+    (when (or (empty? names) (not-every? #(re-matches #"[A-Za-z0-9_-]+" %) names))
+      (die (str "--agent-plugins expects names of letters, digits, - or _: " (pr-str value))))
+    (str/join ", " names)))
+
+(defn create-ticket-content [{:keys [id title summary acceptance context plan notes priority assignee repo lane closed-date agent-plugins]}]
   (let [status (lanes lane)]
     (str "---\n"
          "id: " id "\n"
@@ -415,6 +441,7 @@
          "created: " (now-date) "\n"
          "due:\n"
          "closed:" (when (seq closed-date) (str " " closed-date)) "\n"
+         (when agent-plugins (str "agent-plugins: " agent-plugins "\n"))
          "tags:\n"
          "  - ticket\n"
          "---\n\n"
@@ -434,7 +461,9 @@
   (let [vault (vault-path opts)
         board (read-text (board-path vault))
         lane (:lane opts)
-        _ (when lane (require-lane lane))
+        ;; Listing is reading: Waiting (and the retired Review) may be filtered on.
+        _ (when (and lane (not (contains? readable-lanes lane)))
+            (die (str "Unsupported lane: " lane ". Expected one of " (str/join ", " (keys readable-lanes)))))
         cards (cond->> (board-cards board)
                 lane (filter #(= lane (:lane %))))]
     (print-result opts {:tickets (vec cards)})))
@@ -450,6 +479,7 @@
 (defn cmd-create [opts]
   (let [vault (vault-path opts)
         title (or (:title opts) (die "create requires --title"))
+        opts (cond-> opts (contains? opts :agent-plugins) (update :agent-plugins normalize-agent-plugins))
         lane (require-lane (or (:lane opts) "Backlog"))
         bpath (board-path vault)
         result-atom (atom nil)]
@@ -494,8 +524,9 @@
                   _ (when-let [expected (:expected-ticket-sha256 opts)]
                       (when (not= expected (sha256-hex (read-text path)))
                         (die "ticket changed since it was read")))
-                  lane (or (:lane opts) (:lane old-card) (status->lane (:status ticket)) "Backlog")
-                  status (lanes (require-lane lane))
+                  lane (or (some-> (:lane opts) require-lane) (:lane old-card) (status->lane (:status ticket)) "Backlog")
+                  ;; BOXP-883: an edit without --lane keeps a Waiting card in Waiting.
+                  status (or (card-lanes lane) (lanes (require-lane lane)))
                   title (or (:title opts) (:title ticket))
                   done-date (or (present (:done-date old-card))
                                 (present (fm-get (:frontmatter-lines ticket) "closed"))
@@ -518,7 +549,9 @@
                         :priority (or (:priority opts) (:priority ticket) (:priority old-card))
                         :assignee (or (:assignee opts) (:assignee ticket) (:assignee old-card))
                         :repo (or (:repo opts) (:repo old-card) (:repo ticket))
-                        :done-date done-date}
+                        :done-date done-date
+                        :rev (:rev old-card)
+                        :wait (:wait old-card)}
                   new-board (insert-card board id card)
                   result {:action "update" :id id :lane lane :status status :dry-run (boolean (:dry-run opts))}]
               (when-not (:dry-run opts)

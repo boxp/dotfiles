@@ -35,6 +35,17 @@
         "pinDigest"
       ],
       "groupName": "github-actions (non-major)"
+    },
+    {
+      "description": "digest への固定は今 CI が使っている中身と同じなので、待ち期間の対象から外す",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "pin",
+        "pinDigest"
+      ],
+      "minimumReleaseAge": null
     }
   ]
 }
