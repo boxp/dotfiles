@@ -101,6 +101,7 @@ sed -i 's/^assignee: .*/assignee: codex/' "$TMP/Tickets/BOXP-7.md"
 refuse_update "hand-edited assignee and a lane" --lane Ready
 sed -i 's/^status: .*/status: ready/' "$TMP/Tickets/BOXP-7.md"
 refuse_update "hand-edited status" --title Renamed
+refuse_update "hand-edited status and the same lane" --lane Ready
 sed -i 's/^status: .*/status: in-progress/' "$TMP/Tickets/BOXP-7.md"
 
 # A title-only update after a hand-edited assignee: the card keeps its assignee
