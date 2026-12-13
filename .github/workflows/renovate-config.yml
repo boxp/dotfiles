@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: "24"
+          node-version: "26"
       - name: Validate renovate.json
         # 版は固定する。上げる時はこの行を手で変える。
         # 引数なしで呼ぶ（ファイル名を渡すと global 設定として読まれる）。
