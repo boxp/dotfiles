@@ -1,0 +1,35 @@
+name: xai search skill tests
+
+# curl を模擬に差し替えたテストだけを動かす。API key も secret も使わない。
+on:
+  pull_request:
+    paths:
+      - ".claude/skills/xai-web-search/**"
+      - ".claude/skills/xai-x-search/**"
+      - ".github/workflows/xai-search.yml"
+  push:
+    branches:
+      - master
+    paths:
+      - ".claude/skills/xai-web-search/**"
+      - ".claude/skills/xai-x-search/**"
+      - ".github/workflows/xai-search.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check shell syntax
+        run: |
+          bash -n .claude/skills/xai-web-search/scripts/search.sh
+          bash -n .claude/skills/xai-x-search/scripts/search.sh
+          bash -n .claude/skills/xai-web-search/tests/run-tests.sh
+      - name: Run mock API tests
+        run: bash .claude/skills/xai-web-search/tests/run-tests.sh
