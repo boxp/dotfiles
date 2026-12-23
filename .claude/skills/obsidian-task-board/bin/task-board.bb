@@ -127,6 +127,7 @@
           "--source" (recur (nnext xs) (assoc opts :source (first more)))
           "--priority" (recur (nnext xs) (assoc opts :priority (first more)))
           "--assignee" (recur (nnext xs) (assoc opts :assignee (first more)))
+          "--claude-effort" (recur (nnext xs) (assoc opts :claude-effort (first more)))
           "--expected-lane" (recur (nnext xs) (assoc opts :expected-lane (first more)))
           "--expected-ticket-sha256" (recur (nnext xs) (assoc opts :expected-ticket-sha256 (first more)))
           "--repo" (recur (nnext xs) (assoc opts :repo (first more)))
@@ -293,6 +294,7 @@
      :status (fm-get frontmatter-lines "status")
      :priority (fm-get frontmatter-lines "priority")
      :assignee (fm-get frontmatter-lines "assignee")
+     :claude-effort (present (fm-get frontmatter-lines "claude-effort"))
      :repo (fm-get frontmatter-lines "repo")}))
 
 (defn card-line? [line]
@@ -390,6 +392,7 @@
                              "priority" (:priority updates)
                              "assignee" (:assignee updates)
                              "repo" (:repo updates)
+                             "claude-effort" (:claude-effort updates)
                              "closed" (:closed updates)}))
         body0 (:body-lines ticket)
         body1 (if-let [title (:title updates)]
@@ -432,7 +435,34 @@
       (die (str "--agent-plugins expects names of letters, digits, - or _: " (pr-str value))))
     (str/join ", " names)))
 
-(defn create-ticket-content [{:keys [id title summary acceptance context plan notes priority assignee repo lane closed-date agent-plugins]}]
+(def claude-effort-levels ["low" "medium" "high" "xhigh" "max"])
+
+(defn check-claude-effort
+  "BOXP-1391 (vault Projects/task-board-claude-effort/spec.md): opts with
+  :claude-effort checked, \"\" for none. Refused before anything is written; the
+  runner checks the model when it starts the run."
+  [opts assignee]
+  (if-not (contains? opts :claude-effort)
+    opts
+    (let [value (:claude-effort opts)]
+      (when-not (some #{value} (conj claude-effort-levels "none"))
+        (die (str "--claude-effort expects one of " (str/join ", " claude-effort-levels) ", or none to clear it: " (pr-str value))))
+      (when (and (not= "none" value) (present assignee)
+                 (not (or (#{"boxp" "fable"} assignee) (str/starts-with? assignee "claude-"))))
+        (die (str "--claude-effort applies to Claude assignees only, not " assignee " (Codex: use an assignee such as codex-sol-high)")))
+      ;; Only the Hermes helper knows --s1-trial; here it would be ignored.
+      (when (and (not= "none" value) (some #{"--s1-trial"} (:positionals opts)))
+        (die "--claude-effort cannot be combined with --s1-trial"))
+      (assoc opts :claude-effort (if (= "none" value) "" value)))))
+
+(defn claude-effort-change-note
+  "The Notes line of a change, or nil when the value stays the same."
+  [opts ticket]
+  (let [old (or (present (fm-get (:frontmatter-lines ticket) "claude-effort")) "") new (:claude-effort opts)]
+    (when (and new (not= old new))
+      (str "claude-effort: " (or (present old) "指定なし") " → " (or (present new) "指定なし") "（次の起動から）"))))
+
+(defn create-ticket-content [{:keys [id title summary acceptance context plan notes priority assignee repo lane closed-date agent-plugins claude-effort]}]
   (let [status (lanes lane)]
     (str "---\n"
          "id: " id "\n"
@@ -450,6 +480,7 @@
          "due:\n"
          "closed:" (when (seq closed-date) (str " " closed-date)) "\n"
          (when agent-plugins (str "agent-plugins: " agent-plugins "\n"))
+         (when (present claude-effort) (str "claude-effort: " claude-effort "\n"))
          "tags:\n"
          "  - ticket\n"
          "---\n\n"
@@ -481,12 +512,13 @@
         board (read-text (board-path vault))
         ticket (ticket-data vault id)
         card (card-for board id)]
-    (print-result opts {:ticket (select-keys ticket [:id :path :title :status :priority :assignee :repo])
+    (print-result opts {:ticket (select-keys ticket [:id :path :title :status :priority :assignee :claude-effort :repo])
                         :card card})))
 
 (defn cmd-create [opts]
   (let [vault (vault-path opts)
         title (or (:title opts) (die "create requires --title"))
+        opts (check-claude-effort opts (:assignee opts))
         opts (cond-> opts (contains? opts :agent-plugins) (update :agent-plugins normalize-agent-plugins))
         lane (require-lane (or (:lane opts) "Backlog"))
         bpath (board-path vault)
@@ -521,6 +553,11 @@
         (with-ticket-lock path
           (fn []
             (let [ticket (ticket-data vault id)
+                  opts (check-claude-effort opts (or (:assignee opts) (:assignee ticket)))
+                  effort-note (claude-effort-change-note opts ticket)
+                  ;; Only the ticket holds the effort: the card (and its rev) is left alone.
+                  ticket-only? (and (:claude-effort opts)
+                                    (not-any? opts [:lane :title :priority :assignee :repo]))
                   board (read-text bpath)
                   old-card (card-for board id)
                   ;; Checked under the locks, so a caller acting on what it read
@@ -546,7 +583,9 @@
                   done-date (or (present (:done-date old-card))
                                 (present (fm-get (:frontmatter-lines ticket) "closed"))
                                 (when (= lane "Done") (now-date)))
-                  updates {:title (:title opts)
+                  updates {:append-note effort-note :note-source (:source opts)
+                           :claude-effort (when effort-note (:claude-effort opts))
+                           :title (:title opts)
                            :summary (:summary opts)
                            :acceptance (:acceptance opts)
                            :context (:context opts)
@@ -572,7 +611,7 @@
                   result {:action "update" :id id :lane lane :status status :dry-run (boolean (:dry-run opts))}]
               (when-not (:dry-run opts)
                 (write-text! path new-ticket)
-                (write-text! bpath new-board))
+                (when-not ticket-only? (write-text! bpath new-board)))
               (reset! result-atom result))))))
     (print-result opts @result-atom)))
 
