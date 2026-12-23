@@ -252,5 +252,8 @@ done
 [ "$SHA" = "$(sha256sum "$TMP/Tickets/BOXP-1.md" | cut -d' ' -f1)" ] || { echo "a refused effort must not write" >&2; exit 1; }
 "$BIN" update BOXP-1 --vault "$TMP" --claude-effort none >/dev/null
 if grep -Eq '^claude-effort: *[a-z]' "$TMP/Tickets/BOXP-1.md"; then echo "none must clear the effort" >&2; exit 1; fi
+if "$BIN" create --vault "$TMP" --title s1 --assignee claude-opus --claude-effort max --s1-trial why >/dev/null 2>&1; then
+  echo "create must reject --claude-effort with --s1-trial" >&2; exit 1
+fi
 
 echo "smoke tests passed"

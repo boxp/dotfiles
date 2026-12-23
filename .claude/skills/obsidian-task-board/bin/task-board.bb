@@ -450,6 +450,9 @@
       (when (and (not= "none" value) (present assignee)
                  (not (or (#{"boxp" "fable"} assignee) (str/starts-with? assignee "claude-"))))
         (die (str "--claude-effort applies to Claude assignees only, not " assignee " (Codex: use an assignee such as codex-sol-high)")))
+      ;; Only the Hermes helper knows --s1-trial; here it would be ignored.
+      (when (and (not= "none" value) (some #{"--s1-trial"} (:positionals opts)))
+        (die "--claude-effort cannot be combined with --s1-trial"))
       (assoc opts :claude-effort (if (= "none" value) "" value)))))
 
 (defn claude-effort-change-note
