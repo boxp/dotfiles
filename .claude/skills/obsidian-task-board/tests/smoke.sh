@@ -239,4 +239,18 @@ if "$BIN" request-codex BOXP-1 --vault "$TMP" --lane Review --note "Should fail.
   echo "request-codex must reject the retired Review lane" >&2; exit 1
 fi
 
+# BOXP-1391: per-ticket Claude effort.
+"$BIN" update BOXP-1 --vault "$TMP" --assignee claude-opus --claude-effort max >/dev/null
+assert_contains "$TMP/Tickets/BOXP-1.md" "claude-effort: max"
+SHA="$(sha256sum "$TMP/Tickets/BOXP-1.md" | cut -d' ' -f1)"
+for args in "--claude-effort ultra" "--assignee codex --claude-effort high"; do
+  # shellcheck disable=SC2086
+  if "$BIN" update BOXP-1 --vault "$TMP" $args >/dev/null 2>&1; then
+    echo "update must reject: $args" >&2; exit 1
+  fi
+done
+[ "$SHA" = "$(sha256sum "$TMP/Tickets/BOXP-1.md" | cut -d' ' -f1)" ] || { echo "a refused effort must not write" >&2; exit 1; }
+"$BIN" update BOXP-1 --vault "$TMP" --claude-effort none >/dev/null
+if grep -Eq '^claude-effort: *[a-z]' "$TMP/Tickets/BOXP-1.md"; then echo "none must clear the effort" >&2; exit 1; fi
+
 echo "smoke tests passed"
