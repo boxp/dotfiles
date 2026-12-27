@@ -66,6 +66,24 @@ Create a ticket:
 
 For a pstack trial ticket (BOXP-851, claude-opus only, at most 3 tickets until the Owner decides to widen it), add `--agent-plugins pstack` so the flag is in the frontmatter before the runner starts it. Do not add it to a ticket that already has runs.
 
+### 委任済み作業の残課題を起票する（BOXP-1448）
+
+仕様: vault `Projects/task-board-follow-up/spec.md`。委任された票の作業で見つかり、その票では終わらせない作業は、起票だけして Backlog に置かない。担当をつけて Ready に置く。
+
+```bash
+"$TASK_BOARD_HELPER" create --follow-up \
+  --vault /home/boxp/Documents/obsidian-headless/BOXP \
+  --title "..." --summary-file /tmp/summary.md --repo boxp/arch --json
+```
+
+- Task Board の run の中では、親票はその run の票、担当は親票と同じになる。別の担当が合うなら `--assignee` をつける。run の外では `--parent BOXP-N` が要る。
+- run の中で、`--hold` のない Backlog 行き・本人担当の `create` は拒否される。
+- 他の票の完了を待つ、または同時に進めてはいけないなら `--wait-for BOXP-N[,BOXP-M]` をつける。
+- 本人の判断がないと最初の一歩も進められないときだけ `--hold "理由"` をつける（Backlog・`boxp`）。途中の実機操作や書込みにだけ承認が要る作業は保留にせず、どこから承認が要るかを summary に書く。
+- 親票の【制約】は子票に写るが、【承認】は引き継がれない。
+- 同じ親票・同じ題名（または `--follow-up-key`）なら、新しく作らず既存の票を返す（`existing: true`）。
+- 出力の `verified: true` を確かめる。終了コード 5 は、書いた票と盤が一致しなかったことを示す。`show` で確かめる。
+
 ### Claude の effort を票ごとに指定する（BOXP-1391）
 
 仕様: vault `Projects/task-board-claude-effort/spec.md`。Owner が effort を指定した Claude 担当の票にだけ付ける。指定しない票は今までどおり。

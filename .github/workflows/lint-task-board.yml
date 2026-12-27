@@ -47,3 +47,5 @@ jobs:
         run: bash .claude/skills/obsidian-task-board/tests/own-ticket-handoff.sh
       - name: Run Waiting lane tests
         run: bb .claude/skills/obsidian-task-board/tests/waiting-lane.bb
+      - name: Run follow-up tests
+        run: bb .claude/skills/obsidian-task-board/tests/follow-up.bb
