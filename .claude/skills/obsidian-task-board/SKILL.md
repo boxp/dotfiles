@@ -179,9 +179,10 @@ bb "$TODOS" conditions cancel BOXP-55 CD-01 --vault /home/boxp/Documents/obsidia
 - 種別は `承認`（Owner が許した範囲）、`制約`（してはいけないこと・範囲の限定）、`要確認`（今も有効か分からない。制約として扱う）、`取消`（無効。行は残る）。
 - `承認` の登録と、Owner 由来の項目の取消は Owner の経路（Hermes）が行う。runner が起動した担当の process（`CODEX_TASK_BOARD_RUN_ID` がある）からは命令が拒否するので、blocked を返して Owner に渡す。
 - 項目は新しい権限を与えない。他の節と食い違うときは狭い方に従う。
-- 内容を変えるときは新しい項目を登録してから古い項目を取り消す。`## Conditions` 節の行を手で消したり書き換えたりしない。節には項目行とその子の行だけを書く。
+- 節に今書いてある内容が条件の正本（BOXP-1497、vault の `Projects/task-board-conditions/spec.md`）。本人の Obsidian での追加・変更・削除はそのまま効き、確認の命令は要らない。元に戻さない。
+- 担当が内容を変えるときは、新しい項目を登録してから古い項目を取り消す。担当は節の行を手で消したり書き換えたりしない。
 - 登録と取消は票の TODO の版（rev）を変える。作業中の担当には次のツール境界で届く。
-- 読めない行や、Owner の返答（`reply_id` / `event`）が無い `承認` が節にある間は、runner の担当の done は保留になり、merge・配備は拒否される。
+- 形の違う行は書かれたまま制約として読む。手で書いた・変えた `承認` は許可に数えない（作業は止めない）。制約が消されても許可にはならず、承認の要る操作は Owner の経路で登録された `承認` が要る。
 - 登録しても prompt から Notes が省かれることはない（現時点）。
 
 詳しい規則は boxp/arch の `docker/hermes-agent/skills/obsidian-task-board/SKILL.md` と `docs/project_docs/BOXP-588/plan.md` にある。
