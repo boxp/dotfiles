@@ -82,6 +82,7 @@ For a pstack trial ticket (BOXP-851, claude-opus only, at most 3 tickets until t
 - 本人の判断がないと最初の一歩も進められないときだけ `--hold "理由"` をつける（Backlog・`boxp`）。途中の実機操作や書込みにだけ承認が要る作業は保留にせず、どこから承認が要るかを summary に書く。
 - 親票の【制約】は子票に写るが、【承認】は引き継がれない。
 - 同じ親票・同じ題名（または `--follow-up-key`）なら、新しく作らず既存の票を返す（`existing: true`）。
+- 同じ親票から Ready で起こせるのは、未完了のものが同時に 5 件、通算 20 件まで。未完了が 5 件で断られたら、`--hold` にする前に、どれかが完了した後の run で起票できないかを考える。
 - 出力の `verified: true` を確かめる。終了コード 5 は、書いた票と盤が一致しなかったことを示す。`show` で確かめる。
 
 ### Claude の effort を票ごとに指定する（BOXP-1391）
