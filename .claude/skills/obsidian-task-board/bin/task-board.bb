@@ -187,6 +187,28 @@
         hash-bytes (.digest digest (.getBytes canonical "UTF-8"))]
     (subs (apply str (map #(format "%02x" (bit-and % 0xff)) hash-bytes)) 0 16)))
 
+(defn retry-false-deadlock
+  "Call `lock!`, again for up to `limit-ms` while it fails with a reported deadlock:
+  Linux looks for fcntl lock cycles per process, so locks held by unrelated threads look
+  like one (BOXP-1516, BOXP-1518; same as the runner's). Other errors are thrown at once."
+  [limit-ms lock!]
+  (let [deadline (+ (System/nanoTime) (* 1000000 (long limit-ms)))]
+    (loop []
+      (let [result (try (lock!)
+                        (catch java.io.IOException e
+                          (if (and (re-find #"(?i)resource deadlock" (str (.getMessage e)))
+                                   (< (System/nanoTime) deadline))
+                            ::reported-deadlock
+                            (throw e))))]
+        (if (= ::reported-deadlock result)
+          (do (Thread/sleep (+ 10 (rand-int 20)))
+              (recur))
+          result)))))
+
+(defn lock-channel!
+  [^java.nio.channels.FileChannel channel]
+  (retry-false-deadlock 60000 #(.lock channel)))
+
 (defn with-file-lock [path f]
   (let [safe-name (str/replace (str (fs/file-name path)) #"[^a-zA-Z0-9._-]" "_")
         phash (canonical-path-hash path)
@@ -194,7 +216,7 @@
     (fs/create-dirs (ticket-lock-dir))
     (with-open [raf (RandomAccessFile. lock-file "rw")
                 channel (.getChannel raf)]
-      (let [_lock (.lock channel)]
+      (let [_lock (lock-channel! channel)]
         (f)))))
 
 (defn with-ticket-lock [ticket-path f] (with-file-lock ticket-path f))
