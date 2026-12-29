@@ -49,3 +49,5 @@ jobs:
         run: bb .claude/skills/obsidian-task-board/tests/waiting-lane.bb
       - name: Run follow-up tests
         run: bb .claude/skills/obsidian-task-board/tests/follow-up.bb
+      - name: Run false deadlock tests
+        run: bb .claude/skills/obsidian-task-board/tests/lock-false-deadlock.bb
