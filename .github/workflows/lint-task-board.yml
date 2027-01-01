@@ -51,3 +51,5 @@ jobs:
         run: bb .claude/skills/obsidian-task-board/tests/follow-up.bb
       - name: Run false deadlock tests
         run: bb .claude/skills/obsidian-task-board/tests/lock-false-deadlock.bb
+      - name: Run section update tests
+        run: bb .claude/skills/obsidian-task-board/tests/section-update.bb

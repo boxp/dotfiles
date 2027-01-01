@@ -290,16 +290,30 @@
                     (count body-lines))]
         [start end]))))
 
+(defn find-replacement-range [body-lines section]
+  (let [header (str "## " section)
+        headers (set (map #(str "## " %) (conj (set (vals section-names)) "Conditions")))
+        start (first (keep-indexed #(when (= %2 header) %1) body-lines))]
+    (when start
+      [start (or (first (keep-indexed (fn [idx line]
+                                       (when (and (> idx start) (headers line)) idx))
+                                     body-lines))
+                 (count body-lines))])))
+
 (defn replace-section [body-lines section content]
   (let [content-lines (if (str/blank? (or content ""))
                         []
                         (str/split-lines (str/trimr content)))
         new-lines (vec (concat [(str "## " section) ""] content-lines))]
-    (if-let [[start end] (find-section-range body-lines section)]
-      (vec (concat (subvec body-lines 0 start)
+    (if-let [[start end] (find-replacement-range body-lines section)]
+      (do
+        (doseq [line (subvec body-lines (inc start) end)
+                :when (str/starts-with? line "## ")]
+          (binding [*out* *err*] (println (str "Removing heading from " section ": " line))))
+        (vec (concat (subvec body-lines 0 start)
                    new-lines
                    [""]
-                   (drop-while str/blank? (subvec body-lines end))))
+                   (subvec body-lines end))))
       (vec (concat body-lines [""] new-lines [""])))))
 
 (defn append-note-lines [body-lines source note]
